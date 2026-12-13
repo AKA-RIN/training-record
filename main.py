@@ -23,29 +23,50 @@ def get_worksheet():
 worksheet = get_worksheet()
 
 st.title('筋トレ記録')
-exercises= [
-    'チェストプレス',
-    'ショルダープレス',
-    'ラットプルダウン',
-    'レッグプレス',
-    'アブドミナルクランチ',
-    'アダクター',
-    'アブダクター',
-    'レッグカール',
-    'レッグエクステンション',
-    'バックエクステンション'
-]
+# 店舗ごとの種目（胸・肩・背中 → 体幹 → 脚）
+STORE_EXERCISES = {
+    '港南中央': [
+        'チェストプレス',
+        'ショルダープレス',
+        'ラットプルダウン',
+        'アブドミナルクランチ',
+        'バックエクステンション',
+        'レッグプレス',
+        'レッグエクステンション',
+        'レッグカール',
+        'アダクター',
+        'アブダクター',
+    ],
+    '上大岡': [
+        'チェストプレス',
+        'フィックスドプルダウン',
+        'アブドミナル',
+        'バックエクステンション',
+        'シーテッドレッグプレス',
+        'レッグエクステンション',
+        'シーテッドレッグカール',
+        'ヒップアダクション',
+        'ヒップアブダクション',
+    ],
+}
 
 # スプレッドシート読み込み
 records = worksheet.get_all_records()
 if records:
     df = pd.DataFrame(records)
 else:
-    df = pd.DataFrame(columns=['日時', '種目', '重量', '回数', 'セット数'])
+    df = pd.DataFrame(columns=['日時', '種目', '重量', '回数', 'セット数', '店舗'])
 
+# 店舗欄がない過去の記録は港南中央として扱う
+if '店舗' not in df.columns:
+    df['店舗'] = ''
+df['店舗'] = df['店舗'].replace('', '港南中央').fillna('港南中央')
+
+store = st.radio('店舗', list(STORE_EXERCISES), horizontal=True)
+exercises = STORE_EXERCISES[store]
 exercise = st.selectbox('種目', exercises)
 
-past_records = df[df['種目'] == exercise]
+past_records = df[(df['店舗'] == store) & (df['種目'] == exercise)]
 if not past_records.empty:
     last = past_records.iloc[-1]
 
@@ -73,7 +94,7 @@ with st.form('record_form', clear_on_submit=False):
             min_value=0.0,
             step=2.5,
             value=default_weight,
-            key=f'weight_{exercise}'
+            key=f'weight_{store}_{exercise}'
         )
 
     with col2:
@@ -82,7 +103,7 @@ with st.form('record_form', clear_on_submit=False):
             min_value=1,
             step=1,
             value=default_reps,
-            key=f'reps_{exercise}'
+            key=f'reps_{store}_{exercise}'
         )
 
     with col3:
@@ -91,7 +112,7 @@ with st.form('record_form', clear_on_submit=False):
             min_value=1,
             step=1,
             value=default_sets,
-            key=f'sets_{exercise}'
+            key=f'sets_{store}_{exercise}'
         )
 
     submitted = st.form_submit_button('記録する')
@@ -99,7 +120,7 @@ with st.form('record_form', clear_on_submit=False):
 # 保存処理
 if submitted:
     now_str = datetime.now(ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%d %H:%M")
-    worksheet.append_row([now_str, exercise, float(weight), int(reps), int(sets)])
+    worksheet.append_row([now_str, exercise, float(weight), int(reps), int(sets), store])
 
     new_data = pd.DataFrame([{
         '日時': now_str,
@@ -107,6 +128,7 @@ if submitted:
         '重量': float(weight),
         '回数': int(reps),
         'セット数': int(sets),
+        '店舗': store,
     }])
     df = pd.concat([df, new_data], ignore_index=True)
 
@@ -115,11 +137,11 @@ if submitted:
 # 進捗確認
 st.subheader('今日のメニューの進捗')
 
-today_str = datetime.now().strftime('%Y-%m-%d')
+today_str = datetime.now(ZoneInfo("Asia/Tokyo")).strftime('%Y-%m-%d')
 
 if not df.empty:
-    today_df = df[df['日時'].astype(str).str.startswith(today_str)]
-    done_exercises = today_df['種目'].unique().tolist()
+    today_df = df[(df['店舗'] == store) & df['日時'].astype(str).str.startswith(today_str)]
+    done_exercises = [e for e in today_df['種目'].unique() if e in exercises]
 else:
     done_exercises = []
 
@@ -129,7 +151,7 @@ st.progress(
 )
 
 col_left, col_right = st.columns(2)
-half = len(exercises) // 2
+half = (len(exercises) + 1) // 2
 
 for i , ex in enumerate(exercises):
     status = f'✅{ex}' if ex in done_exercises else f'◻️{ex}'
